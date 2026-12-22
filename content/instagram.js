@@ -12,20 +12,40 @@
   // watched. Measured against the video's own box, not the viewport: reels are
   // portrait and on a wide window fill barely a quarter of it.
   const ACTIVE_VISIBILITY = 0.6;
+  // How much of a reel we must actually see play, under the current binding,
+  // before it may trigger an advance. Capped at half the clip so very short
+  // reels still advance.
+  const MIN_WATCH_S = 1.5;
+  // currentTime jumps bigger than this are seeks/loops/src swaps, not playback.
+  const MAX_STEP_S = 1.5;
 
   let boundVideo = null; // the one reel we listen to
   let boundSrc = ""; // its source, so a recycled element re-arms
   let armed = false; // true until we have advanced for this reel
-  let lastTime = 0; // previous currentTime, for loop-wrap detection
+  let lastTime = NaN; // previous observed currentTime, for loop-wrap detection
+  let watched = 0; // seconds of playback seen under this binding
   let lastAdvanceAt = -Infinity;
   let poll = null;
 
+  // The Reels feed (/reels/...) plus single posts, which is where a reel opened
+  // from a profile grid lands: /reel/<id>/ or /p/<id>/, sometimes prefixed with
+  // the username.
   function isReelsPage() {
-    return /^\/reels(\/|$)|^\/reel\//.test(location.pathname);
+    return /^\/reels(\/|$)|^\/([^/]+\/)?(reel|p)\//.test(location.pathname);
   }
 
-  function getNextButton() {
-    return document.querySelector('[aria-label="Navigate to next Reel"]');
+  // The pop-up viewer a post opens in from a profile grid, if it is showing one.
+  function getViewer(video) {
+    return video.closest('[role="dialog"]');
+  }
+
+  function getNextButton(video) {
+    const viewer = getViewer(video);
+    if (!viewer) return document.querySelector('[aria-label="Navigate to next Reel"]');
+    // The viewer's arrow is a button wrapping a labelled icon. A carousel's own
+    // "Next" carries the label on the button itself, so it does not match.
+    const icon = viewer.querySelector('button svg[aria-label="Next"]');
+    return icon && icon.closest("button");
   }
 
   function srcOf(video) {
@@ -43,7 +63,11 @@
     let best = null;
     let bestArea = 0;
 
-    for (const video of document.querySelectorAll("video")) {
+    // A pop-up viewer covers whatever is playing on the page behind it.
+    const inViewer = document.querySelectorAll('[role="dialog"] video');
+    const videos = inViewer.length ? inViewer : document.querySelectorAll("video");
+
+    for (const video of videos) {
       const r = video.getBoundingClientRect();
       if (!r.width || !r.height) continue;
       const iw = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));
@@ -67,10 +91,25 @@
     boundVideo = video;
     boundSrc = srcOf(video);
     armed = true;
-    lastTime = video.currentTime;
+    resetProgress();
     video.addEventListener("ended", onEnded);
     video.addEventListener("timeupdate", onTimeupdate);
     LOG("watching reel", { duration: video.duration });
+  }
+
+  // Forget everything we know about the bound clip's progress. A newly bound
+  // reel (or a recycled element that just got a new src) can still report the
+  // previous clip's currentTime/duration for a moment, so nothing read at bind
+  // time may count towards "finished" or "looped": only playback we then watch.
+  function resetProgress() {
+    lastTime = NaN;
+    watched = 0;
+  }
+
+  function hasWatchedEnough(video) {
+    const d = video.duration;
+    const need = Number.isFinite(d) && d > 0 ? Math.min(MIN_WATCH_S, d * 0.5) : MIN_WATCH_S;
+    return watched >= need;
   }
 
   function unbind() {
@@ -86,6 +125,9 @@
   // of the next button costs the user a whole reel.
   function advance(reason) {
     if (!armed || !isReelsPage()) return;
+    // Never advance on a reel we have not seen play: otherwise stale state on
+    // the reel we just flicked to reads as "finished" and costs a second reel.
+    if (!boundVideo || !hasWatchedEnough(boundVideo)) return;
     if (performance.now() - lastAdvanceAt < COOLDOWN_MS) return;
     // Mid-scroll, or if the bound reel has drifted off screen, sit tight.
     if (boundVideo !== getActiveVideo()) return;
@@ -93,11 +135,14 @@
     armed = false;
     lastAdvanceAt = performance.now();
 
-    const btn = getNextButton();
+    const btn = getNextButton(boundVideo);
     if (btn) {
       btn.click();
-    } else {
-      document.dispatchEvent(
+    } else if (!getViewer(boundVideo)) {
+      // Narrow windows have no arrow buttons. Instagram listens for keys on the
+      // feed itself, so the event has to start at the reel: sent to document or
+      // body it never gets there.
+      boundVideo.dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })
       );
     }
@@ -117,14 +162,35 @@
   function onTimeupdate() {
     if (this !== boundVideo || this.seeking) return;
 
+    // Same element, new clip: start counting from scratch.
+    if (srcOf(this) !== boundSrc) {
+      boundSrc = srcOf(this);
+      armed = true;
+      resetProgress();
+      LOG("reel src changed", { duration: this.duration });
+    }
+
+    const t = this.currentTime;
+    const step = t - lastTime;
+    if (step > 0 && step <= MAX_STEP_S) watched += step;
+
     // Reels restart rather than stop, so a clip that wrapped back to the start
-    // finished while we were not looking and still owes us an advance.
+    // finished while we were not looking and still owes us an advance. Only
+    // trust a lastTime we observed ourselves (NaN fails the comparison).
     const wrapped =
       Number.isFinite(this.duration) &&
       this.duration > 0 &&
       lastTime >= this.duration - 1 &&
-      this.currentTime < 0.5;
-    lastTime = this.currentTime;
+      t < 0.5;
+    lastTime = t;
+
+    // Still here and playing again after we advanced: it did not take. Watch
+    // this play-through afresh and try again at the end of it.
+    if (wrapped && !armed) {
+      armed = true;
+      resetProgress();
+      return;
+    }
 
     if (wrapped || finished(this)) advance(wrapped ? "looped" : "near-end");
   }

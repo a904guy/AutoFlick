@@ -34,6 +34,26 @@
           <span class="switch"></span>
         </label>
       </li>
+      <li>
+        <label class="row" for="instagramFeed">
+          <span class="name">Instagram Feed</span>
+          <input type="checkbox" id="instagramFeed" data-key="instagramFeed" />
+          <span class="switch"></span>
+        </label>
+        <div class="suboptions" id="feedPhotoOptions">
+          <p class="sublabel">When a photo appears in the feed</p>
+          <label class="opt">
+            <input type="radio" name="igPhotoMode" value="skip" />
+            <span>Skip to the next post</span>
+          </label>
+          <label class="opt">
+            <input type="radio" name="igPhotoMode" value="dwell" />
+            <span>Hold
+              <input type="number" id="igPhotoSeconds" min="1" max="30" step="1" />
+              seconds, then advance</span>
+          </label>
+        </div>
+      </li>
     </ul>
 
     <p class="hint">Changes apply instantly. Reload an open tab if it doesn't take effect.</p>

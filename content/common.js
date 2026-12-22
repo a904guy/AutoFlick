@@ -11,6 +11,9 @@
     youtubeShorts: true,
     tiktok: true,
     instagram: true,
+    // Auto-advancing the whole home feed is more intrusive than Reels, so it
+    // is opt-in: off until the user enables it from the popup.
+    instagramFeed: false,
   };
 
   const modules = new Map(); // key -> { start, stop, shouldRun, running }

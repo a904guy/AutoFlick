@@ -7,6 +7,7 @@ Works on:
 - YouTube Shorts
 - TikTok
 - Instagram Reels
+- Instagram home feed (off by default)
 
 It runs on Chrome (and other Chromium browsers like Edge, Brave, and Opera) as well as Firefox.
 
@@ -46,6 +47,8 @@ Once installed, AutoFlick works on its own. Open YouTube Shorts, TikTok, or Inst
 
 Click the AutoFlick toolbar icon to open the popup and toggle individual sites on or off. If you change a setting while a tab is already open and it does not take effect, reload that tab.
 
+**Instagram Feed** is off by default, since auto-advancing your whole home feed is more involved than Reels. Turn it on in the popup, then choose what happens when a photo post comes up: skip straight to the next post, or hold it for a set number of seconds (4 by default) before advancing. Video posts always play to the end first.
+
 ## How it works
 
 Each supported site has its own content script that watches the currently visible video and triggers the platform's native way of moving to the next clip.
@@ -55,6 +58,7 @@ Each supported site has its own content script that watches the currently visibl
 | YouTube Shorts  | Sends an ArrowDown key event and strips the `loop` attribute so clips don't repeat | `/shorts/` pages |
 | TikTok          | Scrolls the next feed item into view             | all `tiktok.com` pages |
 | Instagram Reels | Clicks the "Navigate to next Reel" button, falling back to ArrowDown | `/reels` and `/reel/` pages |
+| Instagram Feed  | Plays each post's video to the end (or skips/holds photos), then scrolls the next post into view | the home feed (`/`) |
 
 A shared runtime (`content/common.js`) reads your saved preferences, starts or stops each module accordingly, and watches for single-page-app navigation so modules activate and deactivate as you move between pages. Preferences live in `chrome.storage.local` and stay in sync between the popup and the content scripts.
 
@@ -67,6 +71,7 @@ content/
   shorts.js            YouTube Shorts module
   tiktok.js            TikTok module
   instagram.js         Instagram Reels module
+  instagram-feed.js    Instagram home-feed module (videos + photo skip/dwell)
 popup/
   popup.html
   popup.css
